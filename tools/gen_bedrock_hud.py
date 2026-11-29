@@ -91,6 +91,56 @@ def bake_glyph_e9():
     img.save(p)
 
 
+# ---- Fruit Factory bar -------------------------------------------------------------------------
+# On the Fruit Factory servers the title starts with FF_MARK. Then the card above is hidden and a slim
+# bar is drawn at the top centre instead, with the rest of the title printed on it (the server pads the
+# three texts with spaces so they land in the bar's three cells). The expressions follow the rules
+# measured on a Bedrock client for the Party UI: Geyser may put a reset code in front of the title, so
+# every test accepts the marker at byte 0 or right after it; one format per operand; "not" over an "or".
+FF_MARK = "\ue6f0"
+GEYSER_RESET = "\u00a7r"
+TITLE = "#hud_title_text_string"
+FF_BAR_SIZE = [216, 26]
+FF_TEXT_X = 27          # where the first cell's text starts, from the bar's left edge
+
+
+def _starts(text):
+    return "(('%%.%ds' * %s) = '%s')" % (len(text.encode("utf-8")), TITLE, text)
+
+
+FF_ON = "(%s or %s)" % (_starts(FF_MARK), _starts(GEYSER_RESET + FF_MARK))
+FF_TITLE = {"binding_name": TITLE, "binding_type": "global"}
+
+
+def view(expr, target):
+    return {"binding_type": "view", "source_property_name": expr, "target_property_name": target}
+
+
+def hide_on_factory(control):
+    """Adds "not shown while the Fruit Factory bar is up" to one of the card's controls."""
+    (el,) = control.values()
+    bindings = [b for b in el.get("bindings", []) if b.get("binding_name") != TITLE]
+    el["bindings"] = bindings + [FF_TITLE, view("(not %s)" % FF_ON, "#visible")]
+    return control
+
+
+def factory_bar():
+    half = FF_BAR_SIZE[0] // 2
+    return [
+        {"oghud_ffbar": {
+            "type": "image", "texture": "textures/oghud_ffbar", "layer": 51,
+            "anchor_from": "top_middle", "anchor_to": "top_middle", "offset": [0, 0], "size": FF_BAR_SIZE,
+            "bindings": [FF_TITLE, view(FF_ON, "#visible")]}},
+        {"oghud_fftext": {
+            "type": "label", "text": "#text", "color": [1.0, 1.0, 1.0], "shadow": False, "layer": 52,
+            "localize": False, "enable_profanity_filter": False,
+            "anchor_from": "top_middle", "anchor_to": "top_left", "offset": [FF_TEXT_X - half, 9],
+            "bindings": [FF_TITLE,
+                         view("(%s - '%s' - '%s')" % (TITLE, GEYSER_RESET + FF_MARK, FF_MARK), "#text"),
+                         view(FF_ON, "#visible")]}},
+    ]
+
+
 def label(name, offset, layer, color=(1.0, 1.0, 1.0)):
     binding = "#hud_title_text_string" if name == "bars" else "#hud_subtitle_text_string"
     return {
@@ -157,6 +207,7 @@ def build_ui():
         label("bars", [10, 18], 52),        # title: coords + bar glyph lines
         label("text", [10, 29], 54),        # subtitle: name/ping + bar text
     ]
+    controls = [hide_on_factory(c) for c in controls] + factory_bar()
     return {
         "namespace": "hud",
         "oghud_panel": {
