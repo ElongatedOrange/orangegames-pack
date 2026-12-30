@@ -59,10 +59,28 @@
             {
                 "formats": [
                     88,
-                    999
+                    88
                 ],
                 "directory": "betterhud_26_2",
                 "min_format": 88,
+                "max_format": 88
+            },
+            {
+                "formats": [
+                    89,
+                    103
+                ],
+                "directory": "betterhud_26_3",
+                "min_format": 89,
+                "max_format": 103
+            },
+            {
+                "formats": [
+                    104,
+                    999
+                ],
+                "directory": "betterhud_26_4",
+                "min_format": 104,
                 "max_format": 999
             },
             {
@@ -76,48 +94,66 @@
             },
             {
                 "min_format": 36,
-                "max_format": 32767,
+                "max_format": 88,
                 "formats": {
                     "min_inclusive": 36,
-                    "max_inclusive": 32767
+                    "max_inclusive": 88
                 },
                 "directory": "modelengine_1_21_2"
             },
             {
                 "min_format": 55,
-                "max_format": 32767,
+                "max_format": 88,
                 "formats": {
                     "min_inclusive": 55,
-                    "max_inclusive": 32767
+                    "max_inclusive": 88
                 },
                 "directory": "modelengine_1_21_5"
             },
             {
                 "min_format": 63,
-                "max_format": 32767,
+                "max_format": 88,
                 "formats": {
                     "min_inclusive": 63,
-                    "max_inclusive": 32767
+                    "max_inclusive": 88
                 },
                 "directory": "modelengine_1_21_6"
             },
             {
                 "min_format": 84,
-                "max_format": 32767,
+                "max_format": 88,
                 "formats": {
                     "min_inclusive": 84,
-                    "max_inclusive": 32767
+                    "max_inclusive": 88
                 },
                 "directory": "modelengine_26_1"
             },
             {
                 "min_format": 88,
-                "max_format": 32767,
+                "max_format": 88,
                 "formats": {
                     "min_inclusive": 88,
-                    "max_inclusive": 32767
+                    "max_inclusive": 88
                 },
                 "directory": "modelengine_26_2"
+            },
+            {
+                "min_format": 89,
+                "max_format": 103,
+                "formats": {
+                    "min_inclusive": 89,
+                    "max_inclusive": 103
+                },
+                "directory": "modelengine_26_3"
+            },
+            {
+                "min_format": 104,
+                "max_format": 999,
+                "formats": {
+                    "min_inclusive": 104,
+                    "max_inclusive": 999
+                },
+                "directory": "modelengine_26_4"
             },
             {
                 "formats": [
@@ -149,10 +185,28 @@
             {
                 "formats": [
                     88,
-                    999
+                    88
                 ],
                 "directory": "ogfx_26_2",
                 "min_format": 88,
+                "max_format": 88
+            },
+            {
+                "formats": [
+                    89,
+                    103
+                ],
+                "directory": "ogfx_26_3",
+                "min_format": 89,
+                "max_format": 103
+            },
+            {
+                "formats": [
+                    104,
+                    999
+                ],
+                "directory": "ogfx_26_4",
+                "min_format": 104,
                 "max_format": 999
             }
         ]

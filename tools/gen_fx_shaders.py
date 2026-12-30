@@ -11,7 +11,12 @@ ModelEngine's entity shaders are left alone.
 Only version families whose vanilla shader has been verified from a real jar
 get an overlay (see VERSIONS); anything else renders the markers as a plain
 near-white tint. A compile error disables the whole pack on that client, so
-keep the GLSL conservative (#version follows the vanilla file).
+keep the GLSL conservative (#version follows the vanilla file). Afterwards run
+tools/check_shaders.py: it compiles 26.3 and newer the way the client does.
+
+The effects are written once, in the 26.2 dialect; modern() turns them into the 26.3+
+one (#include, explicit locations, vertex index with base vertex, depth from 0 to 1,
+and the passes of "improved transparency").
 
 Marker convention (shared with tools/gen_fx_art.py):
     vertex Color == (255, 254 - sub, 255 - FXID)/255   sub = 0..54, FXID = 1..15
@@ -45,7 +50,9 @@ VERSIONS = {
     "1_21_8": ("1_21_8", "rendertype_item_entity_translucent_cull"),   # formats 64      (1.21.7-1.21.8)
     "1_21_11": ("1_21_11", "rendertype_item_entity_translucent_cull"), # formats 75-83   (1.21.11)
     "26_1": ("26_1", "item"),                                          # formats 84-87
-    "26_2": ("26_2", "item"),                                          # formats 88+
+    "26_2": ("26_2", "item"),                                          # format 88
+    "26_3": ("26_3", "item"),                                          # formats 89-103
+    "26_4": ("26_4", "item"),                                          # formats 104+
 }
 
 VSH_DECL = """
@@ -772,6 +779,101 @@ FSH_MAIN_HEAD = """
 """
 
 
+# ---- 26.3 and newer ----
+# The varyings packed into five locations: a device only has to offer 16 in total.
+VARYINGS = """layout(location = 7) flat %(io)s ivec3 ogInts;
+layout(location = 8) %(io)s vec4 ogLabels;
+layout(location = 9) %(io)s vec3 ogParams;
+layout(location = 10) %(io)s vec3 ogNrmV;
+layout(location = 11) %(io)s vec3 ogPosV;
+#define ogFx ogInts.x
+#define ogGui ogInts.y
+#define ogSubI ogInts.z
+#define ogLocal ogLabels.xy
+#define ogLocalB ogLabels.zw
+#define ogParam ogParams.xy
+#define ogChain ogParams.z
+"""
+
+# Draws of different vertex sizes share one buffer, so the raw index can start anywhere in a quad.
+VERTEX_INDEX = """    // ---- OrangeGames FX ----
+#ifdef RENDERPEARL_INSTANCE_INDEX_INCLUDES_BASE_INSTANCE
+    int ogVertex = gl_VertexIndex - gl_BaseVertex;
+#else
+    int ogVertex = gl_VertexIndex;
+#endif
+"""
+
+DEPTH_26_2 = """    gl_FragDepth = clamp(gl_FragCoord.z + (og_ndc_z(p) - og_ndc_z(ogPosV)) * 0.5, 0.0, 1.0);
+"""
+DEPTH = """#ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
+    ogZ = clamp(gl_FragCoord.z + og_ndc_z(p) - og_ndc_z(ogPosV), 0.0, 1.0);
+#else
+    ogZ = clamp(gl_FragCoord.z + (og_ndc_z(p) - og_ndc_z(ogPosV)) * 0.5, 0.0, 1.0);
+#endif
+"""
+
+# Overlay colour, light (1.0 for effects), glint, fog and transparency all come from the game's own function.
+FINISH = """#ifdef GLINT
+        ogC.a = max(ogC.a, GlintAlpha);
+#endif
+#ifdef OIT_ALPHA_ONLY
+        executeAlphaOnlyPhase(ogZ, ogC.a);
+#else
+        fragColor = calculateFinalColor(ogC);
+#endif
+        gl_FragDepth = ogZ;
+        return;
+"""
+
+
+def swap(text, old, new, what):
+    if text.count(old) != 1:
+        sys.exit(f"expected exactly once, found {text.count(old)} ({what}): {old[:80]!r}")
+    return text.replace(old, new)
+
+
+def cut(text, start, end, new, what):
+    """Replace everything from start up to (not including) end."""
+    i = text.find(start)
+    j = text.find(end, i)
+    if i < 0 or j < 0:
+        sys.exit(f"anchors not found ({what}): {start!r} .. {end!r}")
+    return text[:i] + new + text[j:]
+
+
+def modern(ver, vsh, fsh):
+    """Vanilla 26.3+ item shaders -> with the effects."""
+    vsh = swap(vsh, "#version 330\n", "#version 460\n", "gl_BaseVertex needs 460")
+    decl = VSH_DECL.replace("#moj_import", "#include")
+    decl = cut(decl, "flat out int ogFx;", "// ---- end", VARYINGS % {"io": "out"}, "vsh varyings")
+    vsh = inject(vsh, "#include <minecraft:projection.glsl>\n", decl, f"{ver} vsh decl")
+    tail = swap(VSH_MAIN_TAIL, "    // ---- OrangeGames FX ----\n", VERTEX_INDEX, "vertex index")
+    tail = tail.replace("gl_VertexID", "ogVertex")
+    tail = swap(tail, "    ogCenterV = ogPosV;\n", "", "unused centre")
+    tail = swap(tail, "%%VERTEX_COLOR%%", "        vertexColor = vec4(1.0);\n#ifndef OIT_ALPHA_ONLY\n"
+                "        lightMapColor = vec4(1.0);\n#endif", "vertex colour")
+    last = vsh.rstrip().rfind("}")
+    vsh = vsh[:last] + tail + vsh[last:]
+
+    decl = FSH_DECL.replace("#moj_import", "#include")
+    decl = cut(decl, "flat in int ogFx;", "\nvec3 og_hsv2rgb", VARYINGS % {"io": "in"}
+               + "float ogZ; // this fragment's depth\n", "fsh varyings")
+    decl = swap(decl, DEPTH_26_2, DEPTH, "depth")
+    fsh = inject(fsh, "#include <minecraft:dynamictransforms.glsl>\n", decl, f"{ver} fsh decl")
+    head = swap(FSH_MAIN_HEAD, "    gl_FragDepth = gl_FragCoord.z;\n",
+                "    ogZ = gl_FragCoord.z;\n    gl_FragDepth = ogZ;\n", "fsh head")
+    head = cut(head, "%%OVERLAY%%", "    }\n    // ---- end", FINISH, "fsh finish")
+    fsh = inject(fsh, "void main() {\n", head, f"{ver} fsh main")
+    # 26.4 lets the caller say how deep the fragment is; 26.3 always takes the surface's own depth.
+    oit = (REPO / "tools/vanilla_shaders" / ver / "oit_sample.glsl").read_text(encoding="utf-8")
+    if "sampleColorForAccumulation(vec4 color, float deviceDepth)" in oit:
+        fsh = swap(fsh, "sampleColorForAccumulation(color)", "sampleColorForAccumulation(color, ogZ)", "accumulate")
+    else:
+        fsh = swap(fsh, "executeAlphaOnlyPhase(ogZ, ogC.a)", "executeAlphaOnlyPhase(gl_FragCoord.z, ogC.a)", "alpha only")
+    return vsh, fsh
+
+
 def inject(text, anchor, block, what):
     i = text.find(anchor)
     if i < 0:
@@ -796,6 +898,11 @@ def gen(ver, src_dir, base):
     vsh = (src / f"{base}.vsh").read_text(encoding="utf-8")
     fsh = (src / f"{base}.fsh").read_text(encoding="utf-8")
 
+    if "#include <minecraft:" in vsh:
+        vsh, fsh = modern(ver, vsh, fsh)
+        write(ver, dst, base, vsh, fsh)
+        return
+
     vsh = inject(vsh, "#moj_import <minecraft:projection.glsl>\n", VSH_DECL, f"{ver} vsh decl")
     vcolor = "        vertexColor = vec4(1.0);"
     if "out vec4 lightMapColor;" in vsh:
@@ -816,6 +923,10 @@ def gen(ver, src_dir, base):
         if must not in fsh:
             sys.exit(f"{ver} fsh: expected symbol {must} missing")
 
+    write(ver, dst, base, vsh, fsh)
+
+
+def write(ver, dst, base, vsh, fsh):
     check(ver, "vsh", vsh)
     check(ver, "fsh", fsh)
     (dst / f"{base}.vsh").write_text(vsh, encoding="utf-8", newline="\n")
